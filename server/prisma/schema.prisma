@@ -1,0 +1,69 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PATIENT
+  DOCTOR
+  ADMIN
+}
+
+enum TimeSlot {
+  MORNING
+  AFTER_BREAKFAST
+  AFTER_LUNCH
+  AFTER_DINNER
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(PATIENT)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  readings         Reading[]
+  assignedPatients DoctorPatient[] @relation("DoctorRelation")
+  assignedDoctors  DoctorPatient[] @relation("PatientRelation")
+
+  @@index([role])
+  @@map("users")
+}
+
+model Reading {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  date      DateTime @db.Date
+  timeSlot  TimeSlot
+  value     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date, timeSlot])
+  @@index([userId, date])
+  @@map("readings")
+}
+
+model DoctorPatient {
+  id        String   @id @default(uuid()) @db.Uuid
+  doctorId  String   @db.Uuid
+  patientId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  doctor  User @relation("DoctorRelation", fields: [doctorId], references: [id], onDelete: Cascade)
+  patient User @relation("PatientRelation", fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, patientId])
+  @@index([doctorId])
+  @@index([patientId])
+  @@map("doctor_patients")
+}
