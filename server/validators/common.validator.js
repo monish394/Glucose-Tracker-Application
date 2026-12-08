@@ -1,13 +1,27 @@
 import AppError from '../utils/AppError.js';
 
-/**
- * Shared validation middleware wrapper for upcoming feature validators.
- * Keeps request validation decoupled from controllers and services.
- */
-export const validateBody = (validatorFn) => (req, _res, next) => {
-  const errors = validatorFn(req.body);
+const runValidator = (validatorFn, source, next) => {
+  const errors = validatorFn(source);
   if (Array.isArray(errors) && errors.length > 0) {
-    return next(new AppError('Validation failed', 400, errors));
+    return next(new AppError(errors[0].message, 400, errors));
   }
   return next();
 };
+
+/**
+ * Validates req.body using the provided validator function.
+ */
+export const validateBody = (validatorFn) => (req, _res, next) =>
+  runValidator(validatorFn, req.body, next);
+
+/**
+ * Validates req.query using the provided validator function.
+ */
+export const validateQuery = (validatorFn) => (req, _res, next) =>
+  runValidator(validatorFn, req.query, next);
+
+/**
+ * Validates req.params using the provided validator function.
+ */
+export const validateParams = (validatorFn) => (req, _res, next) =>
+  runValidator(validatorFn, req.params, next);
