@@ -28,6 +28,18 @@ const normalizeError = (err) => {
     return new AppError('Requested record was not found', 404, err.meta);
   }
 
+  if (err?.code === 'P2023') {
+    return new AppError('Invalid identifier format', 400);
+  }
+
+  if (err?.name === 'TokenExpiredError') {
+    return new AppError('Authentication token has expired', 401);
+  }
+
+  if (err?.name === 'JsonWebTokenError') {
+    return new AppError('Invalid authentication token', 401);
+  }
+
   if (err?.name === 'PrismaClientInitializationError') {
     return new AppError('Database connection unavailable', 503);
   }
