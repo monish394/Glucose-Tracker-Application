@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
+import ConfirmModal from './ConfirmModal.jsx';
 
 const ROLE_STYLES = {
   PATIENT: 'bg-sky-50 text-sky-700 ring-sky-200',
@@ -19,19 +20,6 @@ export default function Navbar() {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const navigate = useNavigate();
-
-  useEffect(() => {
-    if (!showLogoutConfirm) return undefined;
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !loggingOut) {
-        setShowLogoutConfirm(false);
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showLogoutConfirm, loggingOut]);
 
   const handleConfirmLogout = async () => {
     setLoggingOut(true);
@@ -132,45 +120,16 @@ export default function Navbar() {
         </div>
       </header>
 
-      {showLogoutConfirm && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="logout-dialog-title"
-          onClick={() => !loggingOut && setShowLogoutConfirm(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="logout-dialog-title" className="text-lg font-semibold text-slate-900">
-              Confirm logout
-            </h2>
-            <p className="mt-2 text-sm text-slate-600">
-              Are you sure you want to sign out of your Sweety account?
-            </p>
-            <div className="mt-6 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setShowLogoutConfirm(false)}
-                disabled={loggingOut}
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmLogout}
-                disabled={loggingOut}
-                className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {loggingOut ? 'Signing out...' : 'Yes, logout'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        isOpen={showLogoutConfirm}
+        title="Confirm logout"
+        message="Are you sure you want to sign out of your Sweety account?"
+        confirmLabel="Yes, logout"
+        busyLabel="Signing out..."
+        busy={loggingOut}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={handleConfirmLogout}
+      />
     </>
   );
 }

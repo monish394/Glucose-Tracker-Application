@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import ConfirmModal from './ConfirmModal.jsx';
+import ReadingFormModal from './ReadingFormModal.jsx';
 import ReportSummaryCards from './ReportSummaryCards.jsx';
 import ReportsSection from './ReportsSection.jsx';
 import GlucoseLineChart from './GlucoseLineChart.jsx';
@@ -15,7 +17,6 @@ import {
 } from '../services/reportService.js';
 import {
   SLOT_LABELS,
-  TIME_SLOTS,
   extractApiErrorMessage,
   getMonthBoundsFromDate,
   getTodayDateStr,
@@ -43,7 +44,10 @@ export default function PatientReadingsPanel() {
     value: '',
   });
   const [editingId, setEditingId] = useState(null);
+  const [isReadingModalOpen, setIsReadingModalOpen] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [confirmDeleteReading, setConfirmDeleteReading] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
@@ -119,6 +123,25 @@ export default function PatientReadingsPanel() {
     setEditingId(null);
   };
 
+  const handleOpenAddModal = () => {
+    resetForm();
+    setModalError('');
+    setSuccessMessage('');
+    setIsReadingModalOpen(true);
+  };
+
+  const handleCloseReadingModal = useCallback(() => {
+    if (submitting) return;
+    setIsReadingModalOpen(false);
+    setModalError('');
+    resetForm();
+  }, [submitting]);
+
+  const handleFormFieldChange = (field, value) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    if (modalError) setModalError('');
+  };
+
   const syncAfterMutation = async (targetPage) => {
     await Promise.all([loadTodaySummary(), loadReadings(targetPage)]);
     setRefreshTrigger((prev) => prev + 1);
@@ -126,7 +149,7 @@ export default function PatientReadingsPanel() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    setModalError('');
     setSuccessMessage('');
     setSubmitting(true);
 
@@ -145,17 +168,18 @@ export default function PatientReadingsPanel() {
         setSuccessMessage('Glucose reading added.');
       }
       const nextPage = editingId ? pagination.currentPage : 1;
+      setIsReadingModalOpen(false);
       resetForm();
       await syncAfterMutation(nextPage);
     } catch (err) {
-      setError(extractApiErrorMessage(err, 'Unable to save reading.'));
+      setModalError(extractApiErrorMessage(err, 'Unable to save reading.'));
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleStartEdit = (reading) => {
-    setError('');
+    setModalError('');
     setSuccessMessage('');
     setEditingId(reading.id);
     setForm({
@@ -163,16 +187,20 @@ export default function PatientReadingsPanel() {
       timeSlot: reading.timeSlot,
       value: String(reading.value),
     });
-    document.getElementById('reading-value')?.focus();
+    setIsReadingModalOpen(true);
   };
 
-  const handleDelete = async (reading) => {
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteReading) return;
+    const target = confirmDeleteReading;
+
     setError('');
     setSuccessMessage('');
-    setDeletingId(reading.id);
+    setDeletingId(target.id);
     try {
-      await deleteReading(reading.id);
-      if (editingId === reading.id) resetForm();
+      await deleteReading(target.id);
+      if (editingId === target.id) resetForm();
+      setConfirmDeleteReading(null);
       setSuccessMessage('Glucose reading deleted.');
       const nextPage =
         readings.length === 1 && pagination.currentPage > 1
@@ -181,6 +209,7 @@ export default function PatientReadingsPanel() {
       await syncAfterMutation(nextPage);
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Failed to delete reading.'));
+      setConfirmDeleteReading(null);
     } finally {
       setDeletingId(null);
     }
@@ -195,121 +224,48 @@ export default function PatientReadingsPanel() {
     <div className="mt-8 space-y-6">
       {/* 1. Today's Summary */}
       <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Today&apos;s Reading Summary</h2>
             <p className="mt-1 text-sm text-slate-600">
               Live summary for {todayStr} across all recorded time slots.
             </p>
           </div>
-          <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-medium text-sky-700 ring-1 ring-sky-200">
-            {todayStr}
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-medium text-sky-700 ring-1 ring-sky-200">
+              {todayStr}
+            </span>
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700"
+            >
+              Add Reading
+            </button>
+          </div>
         </div>
         <div className="mt-5">
           <ReportSummaryCards report={todaySummary} loading={summaryLoading} />
         </div>
       </div>
 
-      {/* 2. Add / Edit Reading */}
-      <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">
-              {editingId ? 'Edit Glucose Reading' : 'Add Glucose Reading'}
-            </h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Whole number between 40 and 600 mg/dL (up to 4 readings per day, 1 per slot).
-            </p>
-          </div>
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Cancel edit
-            </button>
-          )}
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200"
+        >
+          {error}
         </div>
+      )}
 
-        {error && (
-          <div
-            role="alert"
-            className="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 ring-1 ring-rose-200"
-          >
-            {error}
-          </div>
-        )}
-
-        {successMessage && (
-          <div
-            role="status"
-            className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700 ring-1 ring-emerald-200"
-          >
-            {successMessage}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} noValidate className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-4">
-          <div>
-            <label htmlFor="reading-date" className="block text-sm font-medium text-slate-700">
-              Date
-            </label>
-            <input
-              id="reading-date"
-              type="date"
-              max={todayStr}
-              value={form.date}
-              onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))}
-              className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="reading-slot" className="block text-sm font-medium text-slate-700">
-              Time slot
-            </label>
-            <select
-              id="reading-slot"
-              value={form.timeSlot}
-              onChange={(e) => setForm((prev) => ({ ...prev, timeSlot: e.target.value }))}
-              className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-            >
-              {TIME_SLOTS.map((slot) => (
-                <option key={slot.value} value={slot.value}>
-                  {slot.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="reading-value" className="block text-sm font-medium text-slate-700">
-              Glucose value (mg/dL)
-            </label>
-            <input
-              id="reading-value"
-              type="number"
-              step="1"
-              placeholder="e.g. 115"
-              value={form.value}
-              onChange={(e) => setForm((prev) => ({ ...prev, value: e.target.value }))}
-              className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-            />
-          </div>
-
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {submitting ? 'Saving...' : editingId ? 'Update reading' : 'Add reading'}
-            </button>
-          </div>
-        </form>
-      </div>
+      {successMessage && (
+        <div
+          role="status"
+          className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700 ring-1 ring-emerald-200"
+        >
+          {successMessage}
+        </div>
+      )}
 
       {/* 3. Monthly Glucose Line Chart */}
       <GlucoseLineChart
@@ -378,7 +334,7 @@ export default function PatientReadingsPanel() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDelete(reading)}
+                          onClick={() => setConfirmDeleteReading(reading)}
                           disabled={deletingId === reading.id}
                           className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-60"
                         >
@@ -419,6 +375,35 @@ export default function PatientReadingsPanel() {
           </div>
         )}
       </div>
+      <ReadingFormModal
+        isOpen={isReadingModalOpen}
+        editingId={editingId}
+        form={form}
+        todayStr={todayStr}
+        submitting={submitting}
+        error={modalError}
+        onChange={handleFormFieldChange}
+        onClose={handleCloseReadingModal}
+        onSubmit={handleSubmit}
+      />
+      <ConfirmModal
+        isOpen={Boolean(confirmDeleteReading)}
+        title="Delete glucose reading?"
+        message={
+          confirmDeleteReading
+            ? `Are you sure you want to delete the ${
+                SLOT_LABELS[confirmDeleteReading.timeSlot] || confirmDeleteReading.timeSlot
+              } reading (${confirmDeleteReading.value} mg/dL) from ${String(
+                confirmDeleteReading.date
+              ).slice(0, 10)}? This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Yes, delete"
+        busyLabel="Deleting..."
+        busy={Boolean(deletingId)}
+        onCancel={() => setConfirmDeleteReading(null)}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

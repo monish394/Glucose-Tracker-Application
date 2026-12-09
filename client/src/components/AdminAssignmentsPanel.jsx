@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import ConfirmModal from './ConfirmModal.jsx';
 import {
   createDoctorAccount,
   createDoctorAssignment,
@@ -16,6 +17,8 @@ export default function AdminAssignmentsPanel() {
   const [loading, setLoading] = useState(true);
   const [creatingDoctor, setCreatingDoctor] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmRemoveAssignment, setConfirmRemoveAssignment] = useState(null);
+  const [removingAssignment, setRemovingAssignment] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
@@ -88,15 +91,21 @@ export default function AdminAssignmentsPanel() {
     }
   };
 
-  const handleRemove = async (assignmentId) => {
+  const handleConfirmRemove = async () => {
+    if (!confirmRemoveAssignment) return;
     setError('');
     setSuccessMessage('');
+    setRemovingAssignment(true);
     try {
-      await deleteDoctorAssignment(assignmentId);
+      await deleteDoctorAssignment(confirmRemoveAssignment.id);
+      setConfirmRemoveAssignment(null);
       setSuccessMessage('Assignment removed.');
       await loadData();
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to remove assignment.');
+      setConfirmRemoveAssignment(null);
+    } finally {
+      setRemovingAssignment(false);
     }
   };
 
@@ -278,7 +287,7 @@ export default function AdminAssignmentsPanel() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleRemove(item.id)}
+                  onClick={() => setConfirmRemoveAssignment(item)}
                   className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
                 >
                   Remove
@@ -288,6 +297,20 @@ export default function AdminAssignmentsPanel() {
           </div>
         )}
       </div>
+      <ConfirmModal
+        isOpen={Boolean(confirmRemoveAssignment)}
+        title="Remove assignment?"
+        message={
+          confirmRemoveAssignment
+            ? `Are you sure you want to unassign ${confirmRemoveAssignment.patient?.name} from ${confirmRemoveAssignment.doctor?.name}?`
+            : ''
+        }
+        confirmLabel="Yes, remove"
+        busyLabel="Removing..."
+        busy={removingAssignment}
+        onCancel={() => setConfirmRemoveAssignment(null)}
+        onConfirm={handleConfirmRemove}
+      />
     </div>
   );
 }
