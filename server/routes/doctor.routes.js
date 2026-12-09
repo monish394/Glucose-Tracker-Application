@@ -3,6 +3,9 @@ import {
   getAssignedPatients,
   getAssignedPatientById,
   getAssignedPatientReadings,
+  getAssignedPatientDailyReport,
+  getAssignedPatientMonthToDateReport,
+  getAssignedPatientMonthlyReport,
 } from '../controllers/doctor.controller.js';
 import {
   authenticate,
@@ -11,6 +14,7 @@ import {
 } from '../middleware/auth.middleware.js';
 import { validateQuery } from '../validators/common.validator.js';
 import { validateReadingsPagination } from '../validators/reading.validator.js';
+import { validateReportDateQuery } from '../validators/report.validator.js';
 
 const router = Router();
 
@@ -23,6 +27,24 @@ router.get(
   requireAssignedPatient('patientId'),
   validateQuery(validateReadingsPagination),
   getAssignedPatientReadings
+);
+router.get(
+  '/patients/:patientId/reports/daily',
+  requireAssignedPatient('patientId'),
+  validateQuery(validateReportDateQuery),
+  getAssignedPatientDailyReport
+);
+router.get(
+  '/patients/:patientId/reports/month-to-date',
+  requireAssignedPatient('patientId'),
+  validateQuery(validateReportDateQuery),
+  getAssignedPatientMonthToDateReport
+);
+router.get(
+  '/patients/:patientId/reports/monthly',
+  requireAssignedPatient('patientId'),
+  validateQuery(validateReportDateQuery),
+  getAssignedPatientMonthlyReport
 );
 
 export default router;
