@@ -23,6 +23,18 @@ function App() {
                 <Route path="/dashboard" element={<DashboardPage />} />
               </Route>
 
+              <Route element={<ProtectedRoute allowedRoles={['PATIENT']} />}>
+                <Route path="/patient" element={<DashboardPage forcedRole="PATIENT" />} />
+              </Route>
+
+              <Route element={<ProtectedRoute allowedRoles={['DOCTOR']} />}>
+                <Route path="/doctor" element={<DashboardPage forcedRole="DOCTOR" />} />
+              </Route>
+
+              <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
+                <Route path="/admin" element={<DashboardPage forcedRole="ADMIN" />} />
+              </Route>
+
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>

@@ -12,6 +12,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [sessionMessage, setSessionMessage] = useState('');
 
   const refreshUser = useCallback(async () => {
     const token = getAuthToken();
@@ -38,17 +39,29 @@ export function AuthProvider({ children }) {
     refreshUser();
   }, [refreshUser]);
 
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setUser(null);
+      setSessionMessage('Your session has expired. Please sign in again.');
+    };
+
+    window.addEventListener('sweety:session-expired', handleSessionExpired);
+    return () => window.removeEventListener('sweety:session-expired', handleSessionExpired);
+  }, []);
+
   const register = useCallback(async (payload) => {
     return registerUser(payload);
   }, []);
 
   const login = useCallback(async (payload) => {
+    setSessionMessage('');
     const authenticatedUser = await loginUser(payload);
     setUser(authenticatedUser);
     return authenticatedUser;
   }, []);
 
   const logout = useCallback(async () => {
+    setSessionMessage('');
     try {
       await logoutUser();
     } finally {
@@ -56,10 +69,16 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const clearSessionMessage = useCallback(() => {
+    setSessionMessage('');
+  }, []);
+
   const value = {
     user,
     loading,
     isAuthenticated: Boolean(user),
+    sessionMessage,
+    clearSessionMessage,
     register,
     login,
     logout,

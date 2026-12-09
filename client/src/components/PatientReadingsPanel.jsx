@@ -1,23 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
+import ReportSummaryCards from './ReportSummaryCards.jsx';
+import ReportsSection from './ReportsSection.jsx';
+import GlucoseLineChart from './GlucoseLineChart.jsx';
 import {
   createReading,
   deleteReading,
   fetchReadings,
+  fetchReadingsForDateRange,
   updateReading,
 } from '../services/readingService.js';
-
-const TIME_SLOTS = [
-  { value: 'MORNING', label: 'Morning (Fasting)' },
-  { value: 'AFTER_BREAKFAST', label: 'After breakfast' },
-  { value: 'AFTER_LUNCH', label: 'After lunch' },
-  { value: 'AFTER_DINNER', label: 'After dinner' },
-];
-
-const SLOT_LABELS = Object.fromEntries(TIME_SLOTS.map((s) => [s.value, s.label]));
-
-const getTodayDateStr = () => new Date().toISOString().slice(0, 10);
+import {
+  fetchDailyReport,
+  fetchPatientReportByType,
+} from '../services/reportService.js';
+import {
+  SLOT_LABELS,
+  TIME_SLOTS,
+  extractApiErrorMessage,
+  getMonthBoundsFromDate,
+  getTodayDateStr,
+} from '../utils/glucose.js';
 
 export default function PatientReadingsPanel() {
+  const todayStr = getTodayDateStr();
+
+  // Today's summary state
+  const [todaySummary, setTodaySummary] = useState(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+
+  // Reading history & CRUD state
   const [readings, setReadings] = useState([]);
   const [pagination, setPagination] = useState({
     currentPage: 1,
@@ -27,7 +38,7 @@ export default function PatientReadingsPanel() {
   });
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({
-    date: getTodayDateStr(),
+    date: todayStr,
     timeSlot: 'MORNING',
     value: '',
   });
@@ -36,6 +47,25 @@ export default function PatientReadingsPanel() {
   const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  // Chart & report refresh state
+  const [selectedMonth, setSelectedMonth] = useState(todayStr.slice(0, 7));
+  const [chartReadings, setChartReadings] = useState([]);
+  const [chartLoading, setChartLoading] = useState(true);
+  const [chartError, setChartError] = useState('');
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
+
+  const loadTodaySummary = useCallback(async () => {
+    setSummaryLoading(true);
+    try {
+      const report = await fetchDailyReport(getTodayDateStr());
+      setTodaySummary(report);
+    } catch {
+      setTodaySummary(null);
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, []);
 
   const loadReadings = useCallback(async (page = 1) => {
     setLoading(true);
@@ -50,15 +80,35 @@ export default function PatientReadingsPanel() {
         limit: data?.limit ?? 20,
       });
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load glucose readings.');
+      setError(extractApiErrorMessage(err, 'Failed to load glucose readings.'));
     } finally {
       setLoading(false);
     }
   }, []);
 
+  const loadMonthlyChart = useCallback(async (monthStr) => {
+    setChartLoading(true);
+    setChartError('');
+    try {
+      const { startDate, endDate } = getMonthBoundsFromDate(`${monthStr}-01`);
+      const items = await fetchReadingsForDateRange(startDate, endDate);
+      setChartReadings(items);
+    } catch (err) {
+      setChartError(extractApiErrorMessage(err, 'Failed to load glucose chart data.'));
+      setChartReadings([]);
+    } finally {
+      setChartLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
+    loadTodaySummary();
     loadReadings(1);
-  }, [loadReadings]);
+  }, [loadTodaySummary, loadReadings]);
+
+  useEffect(() => {
+    loadMonthlyChart(selectedMonth);
+  }, [selectedMonth, refreshTrigger, loadMonthlyChart]);
 
   const resetForm = () => {
     setForm({
@@ -67,6 +117,11 @@ export default function PatientReadingsPanel() {
       value: '',
     });
     setEditingId(null);
+  };
+
+  const syncAfterMutation = async (targetPage) => {
+    await Promise.all([loadTodaySummary(), loadReadings(targetPage)]);
+    setRefreshTrigger((prev) => prev + 1);
   };
 
   const handleSubmit = async (e) => {
@@ -89,12 +144,11 @@ export default function PatientReadingsPanel() {
         await createReading(payload);
         setSuccessMessage('Glucose reading added.');
       }
+      const nextPage = editingId ? pagination.currentPage : 1;
       resetForm();
-      await loadReadings(editingId ? pagination.currentPage : 1);
+      await syncAfterMutation(nextPage);
     } catch (err) {
-      const details = err.response?.data?.details;
-      const detailMessage = Array.isArray(details) && details[0]?.message;
-      setError(detailMessage || err.response?.data?.message || 'Unable to save reading.');
+      setError(extractApiErrorMessage(err, 'Unable to save reading.'));
     } finally {
       setSubmitting(false);
     }
@@ -109,6 +163,7 @@ export default function PatientReadingsPanel() {
       timeSlot: reading.timeSlot,
       value: String(reading.value),
     });
+    document.getElementById('reading-value')?.focus();
   };
 
   const handleDelete = async (reading) => {
@@ -123,24 +178,48 @@ export default function PatientReadingsPanel() {
         readings.length === 1 && pagination.currentPage > 1
           ? pagination.currentPage - 1
           : pagination.currentPage;
-      await loadReadings(nextPage);
+      await syncAfterMutation(nextPage);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to delete reading.');
+      setError(extractApiErrorMessage(err, 'Failed to delete reading.'));
     } finally {
       setDeletingId(null);
     }
   };
 
+  const fetchPatientReport = useCallback(
+    (type, date) => fetchPatientReportByType(type, date),
+    []
+  );
+
   return (
     <div className="mt-8 space-y-6">
+      {/* 1. Today's Summary */}
+      <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Today&apos;s Reading Summary</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Live summary for {todayStr} across all recorded time slots.
+            </p>
+          </div>
+          <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-medium text-sky-700 ring-1 ring-sky-200">
+            {todayStr}
+          </span>
+        </div>
+        <div className="mt-5">
+          <ReportSummaryCards report={todaySummary} loading={summaryLoading} />
+        </div>
+      </div>
+
+      {/* 2. Add / Edit Reading */}
       <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">
-              {editingId ? 'Edit Glucose Reading' : 'Log Glucose Reading'}
+              {editingId ? 'Edit Glucose Reading' : 'Add Glucose Reading'}
             </h2>
             <p className="mt-1 text-sm text-slate-600">
-              Enter a whole number between 40 and 600 mg/dL (max 4 readings per day, 1 per slot).
+              Whole number between 40 and 600 mg/dL (up to 4 readings per day, 1 per slot).
             </p>
           </div>
           {editingId && (
@@ -180,7 +259,7 @@ export default function PatientReadingsPanel() {
             <input
               id="reading-date"
               type="date"
-              max={getTodayDateStr()}
+              max={todayStr}
               value={form.date}
               onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))}
               className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
@@ -207,7 +286,7 @@ export default function PatientReadingsPanel() {
 
           <div>
             <label htmlFor="reading-value" className="block text-sm font-medium text-slate-700">
-              Value (mg/dL)
+              Glucose value (mg/dL)
             </label>
             <input
               id="reading-value"
@@ -232,9 +311,28 @@ export default function PatientReadingsPanel() {
         </form>
       </div>
 
+      {/* 3. Monthly Glucose Line Chart */}
+      <GlucoseLineChart
+        readings={chartReadings}
+        monthLabel={selectedMonth}
+        selectedMonth={selectedMonth}
+        onMonthChange={setSelectedMonth}
+        loading={chartLoading}
+        error={chartError}
+      />
+
+      {/* 4. Reports (Daily, Month-to-date, Previous month) */}
+      <ReportsSection
+        title="Glucose Reports"
+        subtitle="Switch between Daily, Month-to-date, and Previous month reports."
+        fetchReport={fetchPatientReport}
+        refreshTrigger={refreshTrigger}
+      />
+
+      {/* 5. Reading History Table with Pagination */}
       <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-slate-900">Your Readings</h2>
+          <h2 className="text-lg font-semibold text-slate-900">Reading History</h2>
           <span className="text-xs font-medium text-slate-500">
             Total records: {pagination.totalRecords}
           </span>

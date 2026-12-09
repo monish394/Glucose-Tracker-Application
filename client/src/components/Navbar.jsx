@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const ROLE_STYLES = {
   PATIENT: 'bg-sky-50 text-sky-700 ring-sky-200',
   DOCTOR: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   ADMIN: 'bg-violet-50 text-violet-700 ring-violet-200',
+};
+
+const ROLE_HOME_LINKS = {
+  PATIENT: { to: '/patient', label: 'My Glucose Tracker' },
+  DOCTOR: { to: '/doctor', label: 'Patient Reports' },
+  ADMIN: { to: '/admin', label: 'Doctor Assignments' },
 };
 
 export default function Navbar() {
@@ -38,6 +44,8 @@ export default function Navbar() {
     }
   };
 
+  const roleLink = user ? ROLE_HOME_LINKS[user.role] : null;
+
   return (
     <>
       <header className="border-b border-slate-200 bg-white">
@@ -54,7 +62,7 @@ export default function Navbar() {
             </div>
           </Link>
 
-          <nav className="flex items-center gap-3">
+          <nav className="flex flex-wrap items-center gap-2 sm:gap-3">
             {isAuthenticated ? (
               <>
                 <div className="flex items-center gap-2 text-sm">
@@ -67,12 +75,35 @@ export default function Navbar() {
                     {user.role}
                   </span>
                 </div>
-                <Link
+
+                {roleLink && (
+                  <NavLink
+                    to={roleLink.to}
+                    className={({ isActive }) =>
+                      `rounded-lg px-3 py-1.5 text-sm font-medium ${
+                        isActive
+                          ? 'bg-sky-50 text-sky-700'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`
+                    }
+                  >
+                    {roleLink.label}
+                  </NavLink>
+                )}
+
+                <NavLink
                   to="/dashboard"
-                  className="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                  className={({ isActive }) =>
+                    `rounded-lg px-3 py-1.5 text-sm font-medium ${
+                      isActive
+                        ? 'bg-sky-50 text-sky-700'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`
+                  }
                 >
                   Dashboard
-                </Link>
+                </NavLink>
+
                 <button
                   type="button"
                   onClick={() => setShowLogoutConfirm(true)}

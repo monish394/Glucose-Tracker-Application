@@ -29,4 +29,21 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const requestUrl = error?.config?.url || '';
+    const isPublicAuthAttempt =
+      requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register');
+
+    if (status === 401 && !isPublicAuthAttempt && getAuthToken()) {
+      clearAuthToken();
+      window.dispatchEvent(new CustomEvent('sweety:session-expired'));
+    }
+
+    return Promise.reject(error);
+  }
+);
+
 export default api;
