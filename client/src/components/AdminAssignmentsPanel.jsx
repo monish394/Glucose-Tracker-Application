@@ -153,6 +153,7 @@ export default function AdminAssignmentsPanel() {
             <input
               id="admin-doctor-email"
               type="email"
+              autoComplete="off"
               required
               value={doctorForm.email}
               onChange={(e) => setDoctorForm((prev) => ({ ...prev, email: e.target.value }))}
@@ -168,6 +169,7 @@ export default function AdminAssignmentsPanel() {
             <input
               id="admin-doctor-password"
               type="password"
+              autoComplete="new-password"
               required
               minLength={6}
               value={doctorForm.password}

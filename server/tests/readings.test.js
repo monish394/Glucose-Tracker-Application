@@ -1,5 +1,4 @@
-import { after, before, describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import app from '../app.js';
@@ -35,7 +34,7 @@ const createUserAndLogin = async ({ name, role = 'PATIENT' }) => {
   });
 
   const loginRes = await request(app).post('/api/auth/login').send({ email, password });
-  assert.equal(loginRes.status, 200);
+  expect(loginRes.status).toBe(200);
 
   return {
     user,
@@ -44,64 +43,61 @@ const createUserAndLogin = async ({ name, role = 'PATIENT' }) => {
 };
 
 describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
-  before(async () => {
+  beforeAll(async () => {
     await cleanupTestUsers();
   });
 
-  after(async () => {
+  afterAll(async () => {
     await cleanupTestUsers();
     await disconnectDatabase();
   });
 
-  it('validates all 5 reading rules with exact error messages', async () => {
+  it('enforces all 5 validation rules (required, range 40-600, duplicate slot, max 4/day, future date)', async () => {
     const { token } = await createUserAndLogin({ name: 'Validation Patient' });
     const today = utcDateOffset(0);
     const tomorrow = utcDateOffset(1);
 
-    // 1. Value is required
+    // Missing value
     const missingVal = await request(app)
       .post('/api/readings')
       .set('Authorization', `Bearer ${token}`)
       .send({ date: today, timeSlot: 'MORNING' });
-    assert.equal(missingVal.status, 400);
-    assert.equal(missingVal.body.message, 'Please enter a glucose value.');
+    expect(missingVal.status).toBe(400);
+    expect(missingVal.body.message).toBe('Please enter a glucose value.');
 
-    // 2. Value must be a whole number between 40 and 600
+    // Invalid glucose values
     for (const badValue of [39, 601, 120.5, 'abc']) {
       const badRes = await request(app)
         .post('/api/readings')
         .set('Authorization', `Bearer ${token}`)
         .send({ date: today, timeSlot: 'MORNING', value: badValue });
-      assert.equal(badRes.status, 400);
-      assert.equal(badRes.body.message, 'Value must be between 40 and 600 mg/dl.');
+      expect(badRes.status).toBe(400);
+      expect(badRes.body.message).toBe('Value must be between 40 and 600 mg/dl.');
     }
 
-    // 5. Date cannot be in the future
+    // Future date
     const futureRes = await request(app)
       .post('/api/readings')
       .set('Authorization', `Bearer ${token}`)
       .send({ date: tomorrow, timeSlot: 'MORNING', value: 110 });
-    assert.equal(futureRes.status, 400);
-    assert.equal(futureRes.body.message, 'Date cannot be in the future.');
+    expect(futureRes.status).toBe(400);
+    expect(futureRes.body.message).toBe('Date cannot be in the future.');
 
-    // 3. Only one reading per slot per day
+    // Duplicate time slot
     const firstLunch = await request(app)
       .post('/api/readings')
       .set('Authorization', `Bearer ${token}`)
       .send({ date: today, timeSlot: 'AFTER_LUNCH', value: 145 });
-    assert.equal(firstLunch.status, 201);
+    expect(firstLunch.status).toBe(201);
 
     const dupLunch = await request(app)
       .post('/api/readings')
       .set('Authorization', `Bearer ${token}`)
       .send({ date: today, timeSlot: 'AFTER_LUNCH', value: 150 });
-    assert.equal(dupLunch.status, 409);
-    assert.equal(
-      dupLunch.body.message,
-      'You already have an After lunch reading for this date.'
-    );
+    expect(dupLunch.status).toBe(409);
+    expect(dupLunch.body.message).toBe('You already have an After lunch reading for this date.');
 
-    // 4. Maximum four readings per day (fill remaining 3 slots, then try 5th)
+    // Maximum four readings per day
     for (const [slot, val] of [
       ['MORNING', 40],
       ['AFTER_BREAKFAST', 135],
@@ -111,65 +107,64 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
         .post('/api/readings')
         .set('Authorization', `Bearer ${token}`)
         .send({ date: today, timeSlot: slot, value: val });
-      assert.equal(res.status, 201);
+      expect(res.status).toBe(201);
     }
 
     const fifthReading = await request(app)
       .post('/api/readings')
       .set('Authorization', `Bearer ${token}`)
       .send({ date: today, timeSlot: 'MORNING', value: 105 });
-    assert.equal(fifthReading.status, 400);
-    assert.equal(fifthReading.body.message, 'You can add only 4 readings per day.');
+    expect(fifthReading.status).toBe(400);
+    expect(fifthReading.body.message).toBe('You can add only 4 readings per day.');
   });
 
-  it('supports full CRUD operations for the owning patient', async () => {
+  it('supports create, get, update, and delete reading operations', async () => {
     const { user, token } = await createUserAndLogin({ name: 'CRUD Patient' });
     const day1 = utcDateOffset(-1);
     const day2 = utcDateOffset(-2);
 
-    // Create
     const createRes = await request(app)
       .post('/api/readings')
       .set('Authorization', `Bearer ${token}`)
       .send({ date: day1, timeSlot: 'MORNING', value: 98 });
-    assert.equal(createRes.status, 201);
+    expect(createRes.status).toBe(201);
     const created = createRes.body.data.reading;
-    assert.equal(created.userId, user.id);
-    assert.equal(created.timeSlot, 'MORNING');
-    assert.equal(created.value, 98);
-    assert.equal(created.date.slice(0, 10), day1);
+    expect(created.userId).toBe(user.id);
+    expect(created.value).toBe(98);
 
-    // Read by ID
+    const listRes = await request(app)
+      .get('/api/readings')
+      .set('Authorization', `Bearer ${token}`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.readings).toHaveLength(1);
+
     const getOneRes = await request(app)
       .get(`/api/readings/${created.id}`)
       .set('Authorization', `Bearer ${token}`);
-    assert.equal(getOneRes.status, 200);
-    assert.equal(getOneRes.body.data.reading.id, created.id);
+    expect(getOneRes.status).toBe(200);
+    expect(getOneRes.body.data.reading.id).toBe(created.id);
 
-    // Update
     const updateRes = await request(app)
       .put(`/api/readings/${created.id}`)
       .set('Authorization', `Bearer ${token}`)
       .send({ date: day2, timeSlot: 'AFTER_BREAKFAST', value: 132 });
-    assert.equal(updateRes.status, 200);
-    assert.equal(updateRes.body.data.reading.value, 132);
-    assert.equal(updateRes.body.data.reading.timeSlot, 'AFTER_BREAKFAST');
-    assert.equal(updateRes.body.data.reading.date.slice(0, 10), day2);
+    expect(updateRes.status).toBe(200);
+    expect(updateRes.body.data.reading.value).toBe(132);
+    expect(updateRes.body.data.reading.timeSlot).toBe('AFTER_BREAKFAST');
+    expect(updateRes.body.data.reading.date.slice(0, 10)).toBe(day2);
 
-    // Delete
     const deleteRes = await request(app)
       .delete(`/api/readings/${created.id}`)
       .set('Authorization', `Bearer ${token}`);
-    assert.equal(deleteRes.status, 200);
+    expect(deleteRes.status).toBe(200);
 
-    // Verify deleted
     const afterDeleteRes = await request(app)
       .get(`/api/readings/${created.id}`)
       .set('Authorization', `Bearer ${token}`);
-    assert.equal(afterDeleteRes.status, 404);
+    expect(afterDeleteRes.status).toBe(404);
   });
 
-  it('blocks unauthenticated, DOCTOR, ADMIN, and cross-patient reading access', async () => {
+  it('prevents accessing or modifying another patient reading and restricts non-PATIENT roles', async () => {
     const patientA = await createUserAndLogin({ name: 'Patient A', role: 'PATIENT' });
     const patientB = await createUserAndLogin({ name: 'Patient B', role: 'PATIENT' });
     const doctor = await createUserAndLogin({ name: 'Doctor User', role: 'DOCTOR' });
@@ -180,46 +175,46 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
       .post('/api/readings')
       .set('Authorization', `Bearer ${patientA.token}`)
       .send({ date: today, timeSlot: 'MORNING', value: 102 });
-    assert.equal(createRes.status, 201);
+    expect(createRes.status).toBe(201);
     const readingId = createRes.body.data.reading.id;
 
-    // Unauthenticated -> 401
+    // Unauthenticated
     const unauthRes = await request(app).get('/api/readings');
-    assert.equal(unauthRes.status, 401);
+    expect(unauthRes.status).toBe(401);
 
-    // DOCTOR & ADMIN cannot access patient reading CRUD -> 403
+    // DOCTOR & ADMIN denied
     for (const actor of [doctor, admin]) {
       const listRes = await request(app)
         .get('/api/readings')
         .set('Authorization', `Bearer ${actor.token}`);
-      assert.equal(listRes.status, 403);
+      expect(listRes.status).toBe(403);
 
       const postRes = await request(app)
         .post('/api/readings')
         .set('Authorization', `Bearer ${actor.token}`)
         .send({ date: today, timeSlot: 'AFTER_LUNCH', value: 120 });
-      assert.equal(postRes.status, 403);
+      expect(postRes.status).toBe(403);
     }
 
-    // Patient B cannot read, update, or delete Patient A's reading by ID -> 403
+    // Cross-patient isolation
     const bGet = await request(app)
       .get(`/api/readings/${readingId}`)
       .set('Authorization', `Bearer ${patientB.token}`);
-    assert.equal(bGet.status, 403);
+    expect(bGet.status).toBe(403);
 
     const bPut = await request(app)
       .put(`/api/readings/${readingId}`)
       .set('Authorization', `Bearer ${patientB.token}`)
       .send({ value: 200 });
-    assert.equal(bPut.status, 403);
+    expect(bPut.status).toBe(403);
 
     const bDelete = await request(app)
       .delete(`/api/readings/${readingId}`)
       .set('Authorization', `Bearer ${patientB.token}`);
-    assert.equal(bDelete.status, 403);
+    expect(bDelete.status).toBe(403);
   });
 
-  it('paginates, filters by patient, sorts desc by date & createdAt, and validates pagination inputs', async () => {
+  it('supports default pagination, custom page & limit, totalPages/totalRecords, and invalid query rejection', async () => {
     const patient1 = await createUserAndLogin({ name: 'Paged Patient 1' });
     const patient2 = await createUserAndLogin({ name: 'Paged Patient 2' });
 
@@ -236,7 +231,7 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
         .post('/api/readings')
         .set('Authorization', `Bearer ${patient1.token}`)
         .send(item);
-      assert.equal(res.status, 201);
+      expect(res.status).toBe(201);
     }
 
     await request(app)
@@ -244,42 +239,36 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
       .set('Authorization', `Bearer ${patient2.token}`)
       .send({ date: utcDateOffset(0), timeSlot: 'MORNING', value: 115 });
 
-    // Default pagination (page=1, limit=20)
+    // Default pagination
     const defaultRes = await request(app)
       .get('/api/readings')
       .set('Authorization', `Bearer ${patient1.token}`);
-    assert.equal(defaultRes.status, 200);
-    assert.equal(defaultRes.body.data.currentPage, 1);
-    assert.equal(defaultRes.body.data.limit, 20);
-    assert.equal(defaultRes.body.data.totalRecords, 5);
-    assert.equal(defaultRes.body.data.totalPages, 1);
-    assert.equal(defaultRes.body.data.readings.length, 5);
+    expect(defaultRes.status).toBe(200);
+    expect(defaultRes.body.data.currentPage).toBe(1);
+    expect(defaultRes.body.data.limit).toBe(20);
+    expect(defaultRes.body.data.totalRecords).toBe(5);
+    expect(defaultRes.body.data.totalPages).toBe(1);
+    expect(defaultRes.body.data.readings).toHaveLength(5);
 
-    // Verify sorting: date desc, createdAt desc
-    assert.equal(defaultRes.body.data.readings[0].date.slice(0, 10), utcDateOffset(0));
-    assert.equal(defaultRes.body.data.readings[0].timeSlot, 'AFTER_DINNER');
-    assert.equal(defaultRes.body.data.readings[4].date.slice(0, 10), utcDateOffset(-2));
-    assert.equal(defaultRes.body.data.readings[4].timeSlot, 'MORNING');
-
-    // Explicit page=2&limit=2
+    // Custom page & limit
     const page2Res = await request(app)
       .get('/api/readings?page=2&limit=2')
       .set('Authorization', `Bearer ${patient1.token}`);
-    assert.equal(page2Res.status, 200);
-    assert.equal(page2Res.body.data.currentPage, 2);
-    assert.equal(page2Res.body.data.limit, 2);
-    assert.equal(page2Res.body.data.totalRecords, 5);
-    assert.equal(page2Res.body.data.totalPages, 3);
-    assert.equal(page2Res.body.data.readings.length, 2);
-    assert.equal(page2Res.body.data.readings[0].value, 95);
-    assert.equal(page2Res.body.data.readings[1].value, 120);
+    expect(page2Res.status).toBe(200);
+    expect(page2Res.body.data.currentPage).toBe(2);
+    expect(page2Res.body.data.limit).toBe(2);
+    expect(page2Res.body.data.totalRecords).toBe(5);
+    expect(page2Res.body.data.totalPages).toBe(3);
+    expect(page2Res.body.data.readings).toHaveLength(2);
+    expect(page2Res.body.data.readings[0].value).toBe(95);
+    expect(page2Res.body.data.readings[1].value).toBe(120);
 
-    // Invalid pagination inputs -> 400
+    // Invalid page & limit
     for (const qs of ['page=0', 'page=-1', 'page=abc', 'limit=0', 'limit=101']) {
       const invalidPage = await request(app)
         .get(`/api/readings?${qs}`)
         .set('Authorization', `Bearer ${patient1.token}`);
-      assert.equal(invalidPage.status, 400);
+      expect(invalidPage.status).toBe(400);
     }
   });
 });

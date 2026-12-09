@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node --watch server.js",
     "start": "node server.js",
-    "test": "node --test tests/**/*.test.js",
+    "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
@@ -26,6 +26,8 @@
     "jsonwebtoken": "^9.0.3"
   },
   "devDependencies": {
+    "cross-env": "^10.1.0",
+    "jest": "^30.5.2",
     "prisma": "^6.19.3",
     "supertest": "^7.3.2"
   }
