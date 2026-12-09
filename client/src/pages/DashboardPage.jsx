@@ -1,9 +1,12 @@
 import { useAuth } from '../context/AuthContext.jsx';
+import PatientReadingsPanel from '../components/PatientReadingsPanel.jsx';
+import DoctorPatientsPanel from '../components/DoctorPatientsPanel.jsx';
+import AdminAssignmentsPanel from '../components/AdminAssignmentsPanel.jsx';
 
 const ROLE_DESCRIPTIONS = {
-  PATIENT: 'Standard patient access. Glucose tracking features will be enabled in the next milestone.',
-  DOCTOR: 'Doctor access. You can view only patients explicitly assigned to you by an administrator.',
-  ADMIN: 'Administrator access. You can manage doctor-to-patient assignments.',
+  PATIENT: 'Manage your daily blood glucose readings (Morning, After breakfast, After lunch, After dinner).',
+  DOCTOR: 'Review assigned patients and monitor their logged blood glucose readings.',
+  ADMIN: 'Provision doctor accounts and manage doctor-to-patient assignments.',
 };
 
 export default function DashboardPage() {
@@ -15,7 +18,7 @@ export default function DashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-6">
           <div>
             <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
-              Authenticated Session · HttpOnly Cookie
+              Authenticated Session · Bearer JWT
             </span>
             <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
               Welcome, {user.name}
@@ -45,6 +48,10 @@ export default function DashboardPage() {
           </div>
         </dl>
       </div>
+
+      {user.role === 'PATIENT' && <PatientReadingsPanel />}
+      {user.role === 'DOCTOR' && <DoctorPatientsPanel />}
+      {user.role === 'ADMIN' && <AdminAssignmentsPanel />}
     </section>
   );
 }

@@ -1,17 +1,13 @@
-import env from '../config/env.js';
 import asyncHandler from '../utils/asyncHandler.js';
-import { getAuthCookieOptions, getClearCookieOptions } from '../utils/jwt.js';
 import * as authService from '../services/auth.service.js';
 
 /**
  * POST /api/auth/register
- * Registers a new PATIENT account and issues an HttpOnly JWT cookie.
+ * Registers a new PATIENT account without starting an authenticated session.
  */
 export const register = asyncHandler(async (req, res) => {
   const { name, email, password } = req.body;
-  const { user, token } = await authService.registerUser({ name, email, password });
-
-  res.cookie(env.cookieName, token, getAuthCookieOptions());
+  const { user } = await authService.registerUser({ name, email, password });
 
   res.status(201).json({
     success: true,
@@ -21,27 +17,23 @@ export const register = asyncHandler(async (req, res) => {
 
 /**
  * POST /api/auth/login
- * Authenticates credentials and sets an HttpOnly JWT cookie.
+ * Authenticates credentials and returns the user profile with a signed JWT token.
  */
 export const login = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
   const { user, token } = await authService.loginUser({ email, password });
 
-  res.cookie(env.cookieName, token, getAuthCookieOptions());
-
   res.status(200).json({
     success: true,
-    data: { user },
+    data: { user, token },
   });
 });
 
 /**
  * POST /api/auth/logout
- * Clears the authentication cookie.
+ * Stateless JWT logout acknowledgement. Client discards the stored token.
  */
 export const logout = (_req, res) => {
-  res.clearCookie(env.cookieName, getClearCookieOptions());
-
   res.status(200).json({
     success: true,
     message: 'Logged out successfully',

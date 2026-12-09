@@ -39,7 +39,7 @@ const createUserAndLogin = async ({ name, role = 'PATIENT' }) => {
 
   return {
     user,
-    cookies: loginRes.headers['set-cookie'],
+    token: loginRes.body.data.token,
   };
 };
 
@@ -54,14 +54,14 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
   });
 
   it('validates all 5 reading rules with exact error messages', async () => {
-    const { cookies } = await createUserAndLogin({ name: 'Validation Patient' });
+    const { token } = await createUserAndLogin({ name: 'Validation Patient' });
     const today = utcDateOffset(0);
     const tomorrow = utcDateOffset(1);
 
     // 1. Value is required
     const missingVal = await request(app)
       .post('/api/readings')
-      .set('Cookie', cookies)
+      .set('Authorization', `Bearer ${token}`)
       .send({ date: today, timeSlot: 'MORNING' });
     assert.equal(missingVal.status, 400);
     assert.equal(missingVal.body.message, 'Please enter a glucose value.');
@@ -70,7 +70,7 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     for (const badValue of [39, 601, 120.5, 'abc']) {
       const badRes = await request(app)
         .post('/api/readings')
-        .set('Cookie', cookies)
+        .set('Authorization', `Bearer ${token}`)
         .send({ date: today, timeSlot: 'MORNING', value: badValue });
       assert.equal(badRes.status, 400);
       assert.equal(badRes.body.message, 'Value must be between 40 and 600 mg/dl.');
@@ -79,7 +79,7 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     // 5. Date cannot be in the future
     const futureRes = await request(app)
       .post('/api/readings')
-      .set('Cookie', cookies)
+      .set('Authorization', `Bearer ${token}`)
       .send({ date: tomorrow, timeSlot: 'MORNING', value: 110 });
     assert.equal(futureRes.status, 400);
     assert.equal(futureRes.body.message, 'Date cannot be in the future.');
@@ -87,13 +87,13 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     // 3. Only one reading per slot per day
     const firstLunch = await request(app)
       .post('/api/readings')
-      .set('Cookie', cookies)
+      .set('Authorization', `Bearer ${token}`)
       .send({ date: today, timeSlot: 'AFTER_LUNCH', value: 145 });
     assert.equal(firstLunch.status, 201);
 
     const dupLunch = await request(app)
       .post('/api/readings')
-      .set('Cookie', cookies)
+      .set('Authorization', `Bearer ${token}`)
       .send({ date: today, timeSlot: 'AFTER_LUNCH', value: 150 });
     assert.equal(dupLunch.status, 409);
     assert.equal(
@@ -109,28 +109,28 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     ]) {
       const res = await request(app)
         .post('/api/readings')
-        .set('Cookie', cookies)
+        .set('Authorization', `Bearer ${token}`)
         .send({ date: today, timeSlot: slot, value: val });
       assert.equal(res.status, 201);
     }
 
     const fifthReading = await request(app)
       .post('/api/readings')
-      .set('Cookie', cookies)
+      .set('Authorization', `Bearer ${token}`)
       .send({ date: today, timeSlot: 'MORNING', value: 105 });
     assert.equal(fifthReading.status, 400);
     assert.equal(fifthReading.body.message, 'You can add only 4 readings per day.');
   });
 
   it('supports full CRUD operations for the owning patient', async () => {
-    const { user, cookies } = await createUserAndLogin({ name: 'CRUD Patient' });
+    const { user, token } = await createUserAndLogin({ name: 'CRUD Patient' });
     const day1 = utcDateOffset(-1);
     const day2 = utcDateOffset(-2);
 
     // Create
     const createRes = await request(app)
       .post('/api/readings')
-      .set('Cookie', cookies)
+      .set('Authorization', `Bearer ${token}`)
       .send({ date: day1, timeSlot: 'MORNING', value: 98 });
     assert.equal(createRes.status, 201);
     const created = createRes.body.data.reading;
@@ -142,14 +142,14 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     // Read by ID
     const getOneRes = await request(app)
       .get(`/api/readings/${created.id}`)
-      .set('Cookie', cookies);
+      .set('Authorization', `Bearer ${token}`);
     assert.equal(getOneRes.status, 200);
     assert.equal(getOneRes.body.data.reading.id, created.id);
 
     // Update
     const updateRes = await request(app)
       .put(`/api/readings/${created.id}`)
-      .set('Cookie', cookies)
+      .set('Authorization', `Bearer ${token}`)
       .send({ date: day2, timeSlot: 'AFTER_BREAKFAST', value: 132 });
     assert.equal(updateRes.status, 200);
     assert.equal(updateRes.body.data.reading.value, 132);
@@ -159,13 +159,13 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     // Delete
     const deleteRes = await request(app)
       .delete(`/api/readings/${created.id}`)
-      .set('Cookie', cookies);
+      .set('Authorization', `Bearer ${token}`);
     assert.equal(deleteRes.status, 200);
 
     // Verify deleted
     const afterDeleteRes = await request(app)
       .get(`/api/readings/${created.id}`)
-      .set('Cookie', cookies);
+      .set('Authorization', `Bearer ${token}`);
     assert.equal(afterDeleteRes.status, 404);
   });
 
@@ -178,7 +178,7 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
 
     const createRes = await request(app)
       .post('/api/readings')
-      .set('Cookie', patientA.cookies)
+      .set('Authorization', `Bearer ${patientA.token}`)
       .send({ date: today, timeSlot: 'MORNING', value: 102 });
     assert.equal(createRes.status, 201);
     const readingId = createRes.body.data.reading.id;
@@ -189,12 +189,14 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
 
     // DOCTOR & ADMIN cannot access patient reading CRUD -> 403
     for (const actor of [doctor, admin]) {
-      const listRes = await request(app).get('/api/readings').set('Cookie', actor.cookies);
+      const listRes = await request(app)
+        .get('/api/readings')
+        .set('Authorization', `Bearer ${actor.token}`);
       assert.equal(listRes.status, 403);
 
       const postRes = await request(app)
         .post('/api/readings')
-        .set('Cookie', actor.cookies)
+        .set('Authorization', `Bearer ${actor.token}`)
         .send({ date: today, timeSlot: 'AFTER_LUNCH', value: 120 });
       assert.equal(postRes.status, 403);
     }
@@ -202,18 +204,18 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     // Patient B cannot read, update, or delete Patient A's reading by ID -> 403
     const bGet = await request(app)
       .get(`/api/readings/${readingId}`)
-      .set('Cookie', patientB.cookies);
+      .set('Authorization', `Bearer ${patientB.token}`);
     assert.equal(bGet.status, 403);
 
     const bPut = await request(app)
       .put(`/api/readings/${readingId}`)
-      .set('Cookie', patientB.cookies)
+      .set('Authorization', `Bearer ${patientB.token}`)
       .send({ value: 200 });
     assert.equal(bPut.status, 403);
 
     const bDelete = await request(app)
       .delete(`/api/readings/${readingId}`)
-      .set('Cookie', patientB.cookies);
+      .set('Authorization', `Bearer ${patientB.token}`);
     assert.equal(bDelete.status, 403);
   });
 
@@ -221,7 +223,6 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     const patient1 = await createUserAndLogin({ name: 'Paged Patient 1' });
     const patient2 = await createUserAndLogin({ name: 'Paged Patient 2' });
 
-    // Create 5 readings for patient1 across 3 dates and 1 reading for patient2
     const fixtures = [
       { date: utcDateOffset(-2), timeSlot: 'MORNING', value: 90 },
       { date: utcDateOffset(-2), timeSlot: 'AFTER_LUNCH', value: 120 },
@@ -233,19 +234,20 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     for (const item of fixtures) {
       const res = await request(app)
         .post('/api/readings')
-        .set('Cookie', patient1.cookies)
+        .set('Authorization', `Bearer ${patient1.token}`)
         .send(item);
       assert.equal(res.status, 201);
     }
 
-    // Other patient's reading must not leak into patient1's pagination
     await request(app)
       .post('/api/readings')
-      .set('Cookie', patient2.cookies)
+      .set('Authorization', `Bearer ${patient2.token}`)
       .send({ date: utcDateOffset(0), timeSlot: 'MORNING', value: 115 });
 
     // Default pagination (page=1, limit=20)
-    const defaultRes = await request(app).get('/api/readings').set('Cookie', patient1.cookies);
+    const defaultRes = await request(app)
+      .get('/api/readings')
+      .set('Authorization', `Bearer ${patient1.token}`);
     assert.equal(defaultRes.status, 200);
     assert.equal(defaultRes.body.data.currentPage, 1);
     assert.equal(defaultRes.body.data.limit, 20);
@@ -253,7 +255,7 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     assert.equal(defaultRes.body.data.totalPages, 1);
     assert.equal(defaultRes.body.data.readings.length, 5);
 
-    // Verify sorting: date desc, createdAt desc (newest date=today, last inserted slot=AFTER_DINNER first)
+    // Verify sorting: date desc, createdAt desc
     assert.equal(defaultRes.body.data.readings[0].date.slice(0, 10), utcDateOffset(0));
     assert.equal(defaultRes.body.data.readings[0].timeSlot, 'AFTER_DINNER');
     assert.equal(defaultRes.body.data.readings[4].date.slice(0, 10), utcDateOffset(-2));
@@ -262,7 +264,7 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     // Explicit page=2&limit=2
     const page2Res = await request(app)
       .get('/api/readings?page=2&limit=2')
-      .set('Cookie', patient1.cookies);
+      .set('Authorization', `Bearer ${patient1.token}`);
     assert.equal(page2Res.status, 200);
     assert.equal(page2Res.body.data.currentPage, 2);
     assert.equal(page2Res.body.data.limit, 2);
@@ -276,7 +278,7 @@ describe('Glucose Reading CRUD, Validation, Security & Pagination', () => {
     for (const qs of ['page=0', 'page=-1', 'page=abc', 'limit=0', 'limit=101']) {
       const invalidPage = await request(app)
         .get(`/api/readings?${qs}`)
-        .set('Cookie', patient1.cookies);
+        .set('Authorization', `Bearer ${patient1.token}`);
       assert.equal(invalidPage.status, 400);
     }
   });

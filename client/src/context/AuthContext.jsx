@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { clearAuthToken, getAuthToken } from '../services/api.js';
 import {
   fetchCurrentUser,
   loginUser,
@@ -13,11 +14,19 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   const refreshUser = useCallback(async () => {
+    const token = getAuthToken();
+    if (!token) {
+      setUser(null);
+      setLoading(false);
+      return null;
+    }
+
     try {
       const currentUser = await fetchCurrentUser();
       setUser(currentUser ?? null);
       return currentUser ?? null;
     } catch {
+      clearAuthToken();
       setUser(null);
       return null;
     } finally {
@@ -30,9 +39,7 @@ export function AuthProvider({ children }) {
   }, [refreshUser]);
 
   const register = useCallback(async (payload) => {
-    const createdUser = await registerUser(payload);
-    setUser(createdUser);
-    return createdUser;
+    return registerUser(payload);
   }, []);
 
   const login = useCallback(async (payload) => {

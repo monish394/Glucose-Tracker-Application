@@ -37,7 +37,10 @@ export default function RegisterPage() {
         email: form.email.trim(),
         password: form.password,
       });
-      navigate('/dashboard', { replace: true });
+      navigate('/login', {
+        replace: true,
+        state: { message: 'Account created successfully. Please sign in.' },
+      });
     } catch (err) {
       const details = err.response?.data?.details;
       const detailMessage = Array.isArray(details) && details[0]?.message;

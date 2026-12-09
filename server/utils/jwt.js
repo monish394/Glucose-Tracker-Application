@@ -24,24 +24,3 @@ export const verifyAuthToken = (token) => {
 
   return jwt.verify(token, env.jwtSecret);
 };
-
-/**
- * Returns cookie attributes for issuing HttpOnly JWT cookies.
- */
-export const getAuthCookieOptions = () => ({
-  httpOnly: true,
-  secure: env.nodeEnv === 'production',
-  sameSite: 'lax',
-  maxAge: env.cookieMaxAgeMs,
-  path: '/',
-});
-
-/**
- * Returns cookie attributes for clearing the HttpOnly JWT cookie.
- */
-export const getClearCookieOptions = () => ({
-  httpOnly: true,
-  secure: env.nodeEnv === 'production',
-  sameSite: 'lax',
-  path: '/',
-});

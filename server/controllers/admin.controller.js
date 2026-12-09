@@ -16,6 +16,37 @@ export const createDoctorAssignment = asyncHandler(async (req, res) => {
 });
 
 /**
+ * POST /api/admin/users
+ * Creates a DOCTOR user account (patients use public registration).
+ */
+export const createUser = asyncHandler(async (req, res) => {
+  const { name, email, password } = req.body;
+  const user = await doctorAssignmentService.createUserByAdmin({
+    name,
+    email,
+    password,
+  });
+
+  res.status(201).json({
+    success: true,
+    data: { user },
+  });
+});
+
+/**
+ * GET /api/admin/users
+ * Lists all users without password hashes for admin management.
+ */
+export const listUsers = asyncHandler(async (_req, res) => {
+  const users = await doctorAssignmentService.listUsers();
+
+  res.status(200).json({
+    success: true,
+    data: { users },
+  });
+});
+
+/**
  * GET /api/admin/doctor-assignments
  * Lists all doctor-patient assignments.
  */

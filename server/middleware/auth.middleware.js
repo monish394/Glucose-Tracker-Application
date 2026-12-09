@@ -1,32 +1,24 @@
-import env from '../config/env.js';
 import AppError from '../utils/AppError.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { verifyAuthToken } from '../utils/jwt.js';
 import * as authService from '../services/auth.service.js';
 import * as doctorAssignmentService from '../services/doctorAssignment.service.js';
 
-const extractToken = (req) => {
-  const cookieToken = req.cookies?.[env.cookieName];
-  if (cookieToken) {
-    return cookieToken;
-  }
-
+const extractBearerToken = (req) => {
   const authHeader = req.headers.authorization;
-  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    const bearerToken = authHeader.slice(7).trim();
-    if (bearerToken) {
-      return bearerToken;
-    }
+  if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    return null;
   }
 
-  return null;
+  const token = authHeader.slice(7).trim();
+  return token || null;
 };
 
 /**
- * Verifies the JWT from HttpOnly cookie (or Bearer header) and attaches req.user.
+ * Verifies the JWT from the Authorization Bearer header and attaches req.user.
  */
 export const authenticate = asyncHandler(async (req, _res, next) => {
-  const token = extractToken(req);
+  const token = extractBearerToken(req);
   if (!token) {
     return next(new AppError('Authentication required: missing token', 401));
   }

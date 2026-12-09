@@ -7,6 +7,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = location.state?.from?.pathname || '/dashboard';
+  const [notice, setNotice] = useState(location.state?.message || '');
 
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState('');
@@ -16,11 +17,13 @@ export default function LoginPage() {
     const { name, value } = e.target;
     setForm((prev) => ({ ...prev, [name]: value }));
     if (error) setError('');
+    if (notice) setNotice('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     setSubmitting(true);
 
     try {
@@ -46,6 +49,15 @@ export default function LoginPage() {
             Access your blood glucose tracking workspace.
           </p>
         </div>
+
+        {notice && (
+          <div
+            role="status"
+            className="mb-5 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700 ring-1 ring-emerald-200"
+          >
+            {notice}
+          </div>
+        )}
 
         {error && (
           <div

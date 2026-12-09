@@ -1,6 +1,9 @@
+import bcrypt from 'bcryptjs';
 import prisma from '../config/prisma.js';
 import AppError from '../utils/AppError.js';
 import { PUBLIC_USER_SELECT } from './auth.service.js';
+
+const SALT_ROUNDS = 12;
 
 const ASSIGNMENT_INCLUDE = {
   doctor: { select: PUBLIC_USER_SELECT },
@@ -44,6 +47,45 @@ export const createAssignment = async ({ doctorId, patientId }) => {
   return prisma.doctorPatient.create({
     data: { doctorId, patientId },
     include: ASSIGNMENT_INCLUDE,
+  });
+};
+
+/**
+ * Creates a DOCTOR account (accessible only to authenticated DOCTOR users).
+ */
+export const createUserByAdmin = async ({ name, email, password }) => {
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedName = name.trim();
+
+  const existing = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+    select: { id: true },
+  });
+
+  if (existing) {
+    throw new AppError('Email is already registered', 409);
+  }
+
+  const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
+
+  return prisma.user.create({
+    data: {
+      name: normalizedName,
+      email: normalizedEmail,
+      password: hashedPassword,
+      role: 'DOCTOR',
+    },
+    select: PUBLIC_USER_SELECT,
+  });
+};
+
+/**
+ * Lists all users with safe public fields (used by admins for assignment selection).
+ */
+export const listUsers = async () => {
+  return prisma.user.findMany({
+    select: PUBLIC_USER_SELECT,
+    orderBy: [{ role: 'asc' }, { name: 'asc' }],
   });
 };
 
